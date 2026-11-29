@@ -32,10 +32,10 @@ GRIP_FORCE_RANGE = (-1.0, 7.0)      # 7 N = gripper controller max squeeze
 
 # --------------------------- PROMPTS (text must match mystery_spawner.py PROMPTS) -----------------
 PROMPT_TEXTS = {
-    "P_STIFF_0": "sort by stiffness: put  soft blocks in the blue bin",
-    "P_STIFF_1": "sort by stiffness: put  soft blocks in the  red bin",
-    "P_MASS_0" : "sort by weight:    put light blocks in the blue bin",
-    "P_MASS_1" : "sort by weight:    put light blocks in the  red bin",
+    "P_STIFF_0": "sort by stiffness: put soft blocks in the blue bin",
+    "P_STIFF_1": "sort by stiffness: put soft blocks in the red bin",
+    "P_MASS_0" : "sort by weight: put light blocks in the blue bin",
+    "P_MASS_1" : "sort by weight: put light blocks in the red bin",
 }
 PROMPT_SWAP = {
     "P_STIFF_0" : "P_STIFF_1", 

@@ -33,7 +33,7 @@ class ActionTokenizer:
     # --------------------- CONSTRUCTION / PERSISTENCE ------------------------------------------
     @classmethod
     def from_limits_file(cls, path, grip_force_range = GRIP_FORCE_RANGE, num_bins = NUM_BINS):
-        limits      = json.load(Path(path).read_text())
+        limits      = json.loads(Path(path).read_text())
         join_names  = ACTION_NAME[:4]
         low         = []
         high        = []

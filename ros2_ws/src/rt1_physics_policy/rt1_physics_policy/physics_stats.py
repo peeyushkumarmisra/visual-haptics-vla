@@ -22,7 +22,7 @@ import argparse
 import collections
 import numpy as np
 from pathlib import Path
-from rt1_physics_policy.config import ACTION_NAMES
+from rt1_physics_policy.config import ACTION_NAME
 from rt1_physics_policy.dataset import load_usable_episodes
 from rt1_physics_policy.action_tokenizer import ActionTokenizer
 
@@ -119,11 +119,11 @@ def main():
         valid_targets.append(ep['targets'][ep['valid']])
     targets = np.concatenate(valid_targets)
     clamped_parts = []
-    for n, f in zip(ACTION_NAMES, tokenizer.clip_fraction(targets)):
+    for n, f in zip(ACTION_NAME, tokenizer.clip_fraction(targets)):
         clamped_parts.append(f"{n} {f:.2%}")
     print("Fraction clamped by the tokenizer: " + ", ".join(clamped_parts))
     width_parts = []
-    for n,w in zip(ACTION_NAMES, tokenizer.width):
+    for n,w in zip(ACTION_NAME, tokenizer.width):
         width_parts.append(f"{n} {w:.5f}")
     print("Bin width: " + ", ".join(width_parts))
 

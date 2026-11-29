@@ -62,7 +62,7 @@ def load_usable_episodes(split_dir):
         force       = steps["grip_force_cmd"].astype(np.float64)
         targets     = np.concatenate([steps["action"][:-1, :4], force[1:, None]], axis=1)
         valid       = steps["action_valid"][:-1] & np.all(np.isfinite(targets), axis=1)
-        eps         = steps["eps_vls"].astype(np.float64)
+        eps         = steps["eps_vis"].astype(np.float64)
         eps         = np.where(steps["probe_valid"] & np.isfinite(eps), eps, 0.0)
         episodes.append({
             "name"              : episode_dir.name,

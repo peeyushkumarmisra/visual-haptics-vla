@@ -45,9 +45,9 @@ def load_embeddings(path=EMBED_PATH):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("==schedules", default=str(DATA_ROOT / "schedules"))
+    parser.add_argument("--schedules", default=str(DATA_ROOT / "schedules"))
     parser.add_argument("--out", default=str(EMBED_PATH))
-    parser.add_argument("--model", default="sentence-transformers/all-MiniLM-L^-v2")
+    parser.add_argument("--model", default="sentence-transformers/all-MiniLM-L6-v2")
     args = parser.parse_args()
     check_schedules(args.schedules)
     from sentence_transformers import SentenceTransformer
@@ -67,7 +67,8 @@ def main():
         formatted_row_id = f"{i:>10s}"
         formatted_values = ""
         for v in row:
-            formatted_values = f"{v:11.4f}"
+            formatted_values += f"{v:11.4f}"
+        print(formatted_row_id + formatted_values)
 
 if __name__ == "__main__":
     main()
