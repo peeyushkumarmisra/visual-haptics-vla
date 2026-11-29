@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+    <name>rt1_physics_policy</name>
+    <version>0.1.0</version>
+    <description>RT-1-lite policy: training, ONNX export, physics guardrail, live inference</description>
+    <maintainer email="im.pkm29@gmail.com">pkm</maintainer>
+    <license>TODO: License declaration</license>
+
+    <buildtool_depend>ament_cmake</buildtool_depend>
+    <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+    <exec_depend>rclpy</exec_depend>
+    <exec_depend>launch_ros</exec_depend>
+    <exec_depend>builtin_interfaces</exec_depend>
+    <exec_depend>sensor_msgs</exec_depend>
+    <exec_depend>std_msgs</exec_depend>
+    <exec_depend>std_srvs</exec_depend>
+    <exec_depend>trajectory_msgs</exec_depend>
+    <exec_depend>rt1_interfaces</exec_depend>
+    <exec_depend>rt1_data_pipeline</exec_depend>
+    <exec_depend>python3-numpy</exec_depend>
+    <exec_depend>python3-opencv</exec_depend>
+
+    <export>
+        <build_type>ament_cmake</build_type>
+    </export>
+</package>

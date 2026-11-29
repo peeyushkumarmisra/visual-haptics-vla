@@ -19,6 +19,7 @@
 #    Note : edits the arm-xacro copy; the LAST value given stays in place.
 #           Stop any running sim before starting.
 # ==============================================================================
+
 WS=/workspace/ros2_ws
 ARM=$WS/src/rt1_sim_bringup/urdf/open_manipulator_x_arm_eqdamp.urdf.xacro
 OUT=/workspace/data/g2_finger_damping_sweep.csv
