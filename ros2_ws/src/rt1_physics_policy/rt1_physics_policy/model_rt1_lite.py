@@ -13,10 +13,12 @@
 #     does not export to ONNX reliably, and this keeps the mask explicit.
 #   - Masked scores use -1e4 (not -inf): finite in FP16, exp(-1e4) = 0.
 #   - Head: mean of the LAST frame's 8 tokens -> LayerNorm -> Linear -> (5, 256).
+#   - Route head (training only): same pooled vector -> Linear -> (2,) blue/red.
+#     Dense supervision for the prompt x stiffness decision; not exported.
 #
 # Inputs & Outputs:
 #   In : frames (B, 6, 3, 224, 224) ImageNet-normalised RGB, prompt (B, 384)
-#   Out: logits (B, 5, 256)
+#   Out: forward -> logits (B, 5, 256); forward_all -> (logits, route logits (B, 2))
 # =============================================================================
 
 import torch
@@ -98,6 +100,7 @@ class RT1Lite(nn.Module):
         self.blocks         = nn.ModuleList(TransformerBlock(dim, heads, dropout) for _ in range(depth))
         self.norm           = nn.LayerNorm(dim)
         self.head           = nn.Linear(dim, action_dim * num_bins)
+        self.route_head     = nn.Linear(dim, 2)
         self.register_buffer(
             "blocked", 
             frame_causal_mask(num_frames, tokens_per_frame),
@@ -119,11 +122,25 @@ class RT1Lite(nn.Module):
             x               = block(x, self.blocked)
         return x
 
-    def forward(self, frames, prompt_embed):
-        x                   = self.encode(frames, prompt_embed)
-        last_frame          = self.norm(x[:, -self.tokens_per_frame:]).mean(dim=1)
+    def pooled(self, frames, prompt_embedding):
+        x = self.encode(frames, prompt_embedding)
+        return self.norm(x[:, -self.tokens_per_frame:]).mean(dim=1)             # (B, D)
+
+    def forward(self, frames, prompt_embedding):
+        """
+        Action logits only: this is what ONNX exports and the robot runs.
+        """
+        last_frame = self.pooled(frames, prompt_embedding)
         return self.head(last_frame).reshape(-1, self.action_dim, self.num_bins)
 
+    def forward_all(self, frames, prompt_embedding):
+        """
+        Training: (action logits (B, 5, 256), route logits (B, 2)) from the same vector.
+        """
+        last_frame = self.pooled(frames, prompt_embedding)
+        actions = self.head(last_frame).reshape(-1, self.action_dim, self.num_bins)
+        return actions, self.route_head(last_frame)
+    
     def parameter_groups(self):
         """
         (pretrained backbone parameters, all new parameters) for two learning rates.

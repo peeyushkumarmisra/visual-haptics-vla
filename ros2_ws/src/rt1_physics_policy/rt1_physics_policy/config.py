@@ -44,6 +44,21 @@ PROMPT_SWAP = {
     "P_MASS_1"  : "P_MASS_0"
 }
 
-# ------- FSM STATE CODES (copy of rt1_interfaces/msg/FsmStatus.msg; training needs no ROS) ------
+# --- 5. FSM STATE CODES (copy of rt1_interfaces/msg/FsmStatus.msg; training needs no ROS)
 FSM_HOME = 1
+FSM_MICRO_LIFT = 4
 FSM_ROUTE_BIN = 5
+
+# --- 6. PHYSICS RULE A: SLIP-JUSTIFIED GRIP (values from physics_stats, 30 Nov) --------
+# Soft blocks hit a hard stop at eps ~0.286 and the expert works there, so an eps
+# threshold cannot define "crush". Rule instead: on a soft block, force above the
+# light-carry level must be justified by a seen slip.
+SOFT_EPS = 0.06                  # at <= 2 N: stiff max 0.043, soft min ~0.088
+SOFT_PROBE_MAX_FORCE_N = 2.0     # judge softness only at probe force (stiff reach 0.118 at 6 N)
+SOFT_CARRY_FORCE_N = 3.0         # expert's soft/light carry force = cap without slip evidence
+REGRASP_FORCE_N = 4.5
+SLIP_THRESHOLD_PX = 6.0
+
+# --- 7. ROUTING BELIEF (auxiliary training target) -------------------------------------
+ROUTE_LABELS = {"blue_bin": 0, "red_bin": 1}
+ROUTE_ONSET_THRESHOLD_RAD = 0.002   # |dq1| per 0.2 s step that marks the start of the swing

@@ -33,15 +33,21 @@ def check_schedules(schedule_dir):
                     f"'{ep["prompt_id"]}' != config '{expected}'"
                 )
 
-def load_embeddings(path=EMBED_PATH):
-    """{prompt_id: (384,) float32}"""
+def load_embeddings(path=EMBED_PATH, whiten=True):
+    """{prompt_id: (384,) float32}. whiten=True: centre the prompt set and give every
+    principal axis equal variance, then unit-normalise. Prompts that differ by one word
+    (raw cosine 0.96) become as distinct as any pair (cosine -1/3 for 4 prompts).
+    Used by training AND the live node, so both always see the same vectors."""
     data = np.load(path)
-    result = {}
-    for i, e in zip(data['ids'], data['embeddings']):
-        key = str(i)
-        embedding = e.astype(np.float32)
-        result[key] = embedding
-    return result
+    ids = [str(i) for i in data["ids"]]
+    vectors = data["embeddings"].astype(np.float64)
+    if whiten:
+        centred = vectors - vectors.mean(axis=0)
+        u, s, vt = np.linalg.svd(centred, full_matrices=False)
+        keep = s > 1e-6 * s[0]
+        vectors = (u[:, keep] * np.sqrt(len(ids) - 1)) @ vt[keep]
+        vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    return {i: v.astype(np.float32) for i, v in zip(ids, vectors)}
 
 def main():
     parser = argparse.ArgumentParser()

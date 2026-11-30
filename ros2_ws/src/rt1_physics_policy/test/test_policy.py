@@ -2,56 +2,71 @@
 # test_policy.py   (CPU only, no downloads: pretrained=False everywhere)
 # -----------------------------------------------------------------------------
 # One test per roadmap check: 3.1 round trip, 3.2 FiLM identity, 3.3 shape,
-# 3.4 shape + frame causality + size, 3.6 physics loss, 4.3 guardrail truth table.
+# 3.4 shape + frame causality + size + route head, 3.5 route labels, 3.6 rule-A loss,
+# 4.3 guardrail truth table.
 # Run:  cd /workspace/ros2_ws/src/rt1_physics_policy && python3 -m pytest test -q
 # =============================================================================
 
-import torch
-import pytest
 import numpy as np
-from rt1_physics_policy.model_rt1_lite import RT1Lite
-from rt1_physics_policy.film_backbone import FilmBackbone
-from rt1_physics_policy.physics_loss import crush_penalty
-from rt1_physics_policy.token_learner import TokenLearner
+import pytest
+import torch
+from rt1_physics_policy.embed_prompts import load_embeddings
 from rt1_physics_policy.action_tokenizer import ActionTokenizer
-from rt1_physics_policy.dataset import preprocess_frames, window_indices
-from rt1_physics_policy.physics_guardrail import GuardrailConfig, ProbeState, guard_grip_force
-
+from rt1_physics_policy.dataset import preprocess_frames, route_labels, window_indices
+from rt1_physics_policy.film_backbone import FilmBackbone
+from rt1_physics_policy.model_rt1_lite import RT1Lite
+from rt1_physics_policy.physics_guardrail import GuardrailConfig, GuardState, ProbeState, guard_grip_force
+from rt1_physics_policy.physics_loss import overgrip_penalty
+from rt1_physics_policy.token_learner import TokenLearner
 
 
 # --- 3.1 -------------------------------------------------------------------------------
 def test_tokenizer_round_trip_and_clamp():
-    tokenizer   = ActionTokenizer(
-        [-0.1, -0.05, -0.2, -0.3, -1.0], 
-        [0.1, 0.07, 0.2, 0.3, 7.0]
-    )
-    actions     = np.random.default_rng(0).uniform(
-        tokenizer.low, 
-        tokenizer.high, 
-        size=(10000, 5)
-    )
-    error       = np.abs(tokenizer.decode(tokenizer.encode(actions)) - actions)
+    tokenizer = ActionTokenizer([-0.1, -0.05, -0.2, -0.3, -1.0], [0.1, 0.07, 0.2, 0.3, 7.0])
+    actions = np.random.default_rng(0).uniform(tokenizer.low, tokenizer.high, size=(10000, 5))
+    error = np.abs(tokenizer.decode(tokenizer.encode(actions)) - actions)
     assert np.all(error <= tokenizer.width / 2 + 1e-12)
     assert np.all(tokenizer.encode(tokenizer.low - 1.0) == 0)
     assert np.all(tokenizer.encode(tokenizer.high) == 255)
     assert np.all(tokenizer.encode(tokenizer.high + 1.0) == 255)
+
 
 def test_window_padding():
     assert window_indices(0) == [0, 0, 0, 0, 0, 0]
     assert window_indices(2) == [0, 0, 0, 0, 1, 2]
     assert window_indices(9) == [4, 5, 6, 7, 8, 9]
 
+
+def test_route_labels():
+    #            HOME HOME LIFT LIFT ROUTE ROUTE ROUTE(onset) ROUTE RELEASE
+    fsm = np.array([1, 1, 4, 4, 5, 5, 5, 5, 6])
+    labels = route_labels(fsm, onset=6, label=1, length=8)
+    assert labels.tolist() == [-1, -1, 1, 1, 1, 1, 1, -1]
+    assert np.all(route_labels(fsm, onset=None, label=1, length=8) == -1)
+
+def test_whitened_prompts_are_equidistant(tmp_path):
+    rng = np.random.default_rng(0)
+    base = rng.normal(size=384)
+    raw = np.stack([base + 0.1 * rng.normal(size=384) for _ in range(4)])   # cosine ~0.99
+    raw /= np.linalg.norm(raw, axis=1, keepdims=True)
+    ids = np.array(["a", "b", "c", "d"])
+    np.savez(tmp_path / "e.npz", ids=ids, texts=ids, embeddings=raw.astype(np.float32))
+    e = load_embeddings(tmp_path / "e.npz")
+    for i, j in [("a", "b"), ("a", "c"), ("c", "d")]:
+        assert float(e[i] @ e[j]) == pytest.approx(-1 / 3, abs=1e-4)
+
 def test_preprocess_shape():
     frames = np.zeros((6, 224, 224, 3), dtype=np.uint8)
     assert preprocess_frames(frames).shape == (6, 3, 224, 224)
 
+
 # --- 3.2 / 3.3 -----------------------------------------------------------------------
 def test_film_is_identity_at_init():
-    backbone        = FilmBackbone(pretrained=False).eval()
-    images, prompt  = torch.randn(2, 3, 224, 224), torch.randn(2, 384)
+    backbone = FilmBackbone(pretrained=False).eval()
+    images, prompt = torch.randn(2, 3, 224, 224), torch.randn(2, 384)
     with torch.no_grad():
-        out         = backbone(images, prompt)
-        plain       = backbone.features(images)
+        out = backbone(images, prompt)
+        plain = backbone.features(images)
     assert out.shape == (2, 576, 7, 7)
     assert torch.equal(out, plain)
 
@@ -59,84 +74,74 @@ def test_film_is_identity_at_init():
 def test_token_learner_shape():
     assert TokenLearner()(torch.randn(3, 576, 7, 7)).shape == (3, 8, 256)
 
+
+# --- 3.4 -------------------------------------------------------------------------------
 def test_model_shape_causality_and_size():
-    model               = RT1Lite(pretrained=False).eval()
-    frames              = torch.randn(2, 6, 3, 224, 224)
-    prompt              = torch.randn(2, 384)
+    model = RT1Lite(pretrained=False).eval()
+    frames, prompt = torch.randn(2, 6, 3, 224, 224), torch.randn(2, 384)
     with torch.no_grad():
         assert model(frames, prompt).shape == (2, 5, 256)
-        before          = model.encode(frames, prompt)
-        changed         = frames.clone()
-        changed[:, 5]   = torch.randn_like(changed[:, 5])
-        after           = model.encode(changed, prompt)
+        actions, route = model.forward_all(frames, prompt)
+        assert torch.equal(actions, model(frames, prompt)) and route.shape == (2, 2)
+        before = model.encode(frames, prompt)
+        changed = frames.clone()
+        changed[:, 5] = torch.randn_like(changed[:, 5])
+        after = model.encode(changed, prompt)
     assert torch.allclose(before[:, :40], after[:, :40], atol=1e-5)    # frames 1-5 untouched
-    assert not torch.allclose(before[:, 40:], after[:, 40:])           # frame 6 did change
-    millions            = sum(p.numel() for p in model.parameters()) / 1e6
+    assert not torch.allclose(before[:, 40:], after[:, 40:])            # frame 6 did change
+    millions = sum(p.numel() for p in model.parameters()) / 1e6
     print(f"parameters: {millions:.2f} M")
     assert 3.0 < millions < 7.0
 
-def test_crush_penalty():
-    centres                 = torch.linspace(-1.0, 7.0, 256)
-    squeeze_more            = torch.full((2, 256), -20.0)
-    squeeze_more[:, 200]    = 20.0                                         # E[F] ~ 5.3 N
-    force_now               = torch.tensor([2.0, 2.0])
-    below                   = crush_penalty(
-        squeeze_more, 
-        centres, 
-        force_now, 
-        torch.tensor([0.1, 0.1]), 
-        0.3
-    )
-    assert below.item() == 0.0                                          # eps < eps_max
-    opening = torch.full((2, 256), -20.0)
-    opening[:, 0] = 20.0                                                # E[F] ~ -1 N
-    assert crush_penalty(
-        opening, 
-        centres, 
-        force_now, 
-        torch.tensor([0.5, 0.5]), 
-        0.3
-    ).item() == 0.0
-    logits  = squeeze_more.clone().requires_grad_(True)
-    loss    = crush_penalty(
-        logits, 
-        centres, 
-        force_now, 
-        torch.tensor([0.5, 0.5]), 
-        0.3
-    )
+
+# --- 3.6 -------------------------------------------------------------------------------
+def test_overgrip_penalty():
+    centres = torch.linspace(-1.0, 7.0, 256)
+    at_six = torch.full((2, 256), -20.0)
+    at_six[:, 223] = 20.0                                               # E[F] ~ 6 N
+    soft_light, other = torch.tensor([1.0, 1.0]), torch.tensor([0.0, 0.0])
+    assert overgrip_penalty(at_six, centres, other).item() == 0.0       # heavy or stiff: allowed
+    at_three = torch.full((2, 256), -20.0)
+    at_three[:, 120] = 20.0                                             # E[F] ~ 2.8 N
+    assert overgrip_penalty(at_three, centres, soft_light).item() == 0.0  # within the light carry
+    logits = at_six.clone().requires_grad_(True)
+    loss = overgrip_penalty(logits, centres, soft_light)
     loss.backward()
-    assert loss.item() > 3.0 and logits.grad.abs().sum().item() > 0.0
-
-CONFIG          = GuardrailConfig(eps_max=0.3)
-OK              = ProbeState(valid=True, latched=True, eps_vis=0.1, dy_rel_px=0.0, age_s=0.02)
-CRUSHED         = ProbeState(True, True, 0.4, 0.0, 0.02)
-SLIPPING        = ProbeState(True, True, 0.1, 8.0, 0.02)
-BOTH            = ProbeState(True, True, 0.4, 8.0, 0.02)
-STALE           = ProbeState(True, True, 0.1, 0.0, 0.5)
-INVALID         = ProbeState(False, True, 0.1, 0.0, 0.02)
-UNLATCHED_SLIP  = ProbeState(True, False, 0.0, 8.0, 0.02)
+    assert 2.5 < loss.item() < 3.5 and logits.grad.abs().sum().item() > 0.0
 
 
-@pytest.mark.parametrize("requested, applied, probe, latched_in, expected, rule, latched_out", 
-[
-    (-1.0,  2.0, CRUSHED        , False, -1.0, ""     , False),     # opening always passes
-    ( 2.0,  2.0, CRUSHED        , False,  2.0, ""     , False),     # holding always passes
-    ( 3.0,  2.0, OK             , False,  3.0, ""     , False),     # normal closing passes
-    ( 3.0,  2.0, CRUSHED        , False,  2.0, "CRUSH", False),     # no extra squeeze on a crushed block
-    ( 2.0,  2.0, SLIPPING       , False,  4.5, "SLIP" , True) ,     # slipping -> regrasp force, latched
-    ( 2.0,  4.5, OK             , True ,  4.5, "SLIP" , True) ,     # slip reading cleared: floor HOLDS
-    (-1.0,  4.5, OK             , True , -1.0, ""     , False),     # opening clears the latch
-    ( 6.0,  2.0, SLIPPING       , False,  6.0, ""     , True) ,     # already asking for more than regrasp
-    ( 2.0,  2.0, BOTH           , False,  2.0, ""     , True) ,     # crush wins over slip: no increase
-    (-1.0,  2.0, SLIPPING       , False, -1.0, ""     , False),     # release in the bin is never blocked
-    ( 3.0,  2.0, STALE          , False,  2.0, "STALE", False),     # stale data: no closing
-    ( 3.0,  2.0, INVALID        , False,  2.0, "STALE", False),     # invalid data: no closing
-    ( 2.0, -1.0, STALE          , False,  0.3, "STALE", False),     # ...except up to contact force
-    ( 0.3, -1.0, INVALID        , False,  0.3, ""     , False),     # contact itself always allowed
-    ( 2.0,  2.0, UNLATCHED_SLIP , False,  2.0, ""     , False),     # dy_rel means nothing before the W0 latch
-    ( 9.0,  2.0, OK             , False,  7.0, "CAP"  , False),     # never above the gripper's max
+# --- 4.3 -------------------------------------------------------------------------------
+CONFIG = GuardrailConfig()
+OK = ProbeState(valid=True, latched=True, eps_vis=0.03, dy_rel_px=0.0, age_s=0.02)
+SOFT = ProbeState(True, True, 0.15, 0.0, 0.02)          # soft block, compressed
+SLIPPING = ProbeState(True, True, 0.15, 8.0, 0.02)
+STIFF_AT_6N = ProbeState(True, True, 0.11, 0.0, 0.02)   # stiff blocks reach 0.118 at 6 N
+STALE = ProbeState(True, True, 0.03, 0.0, 0.5)
+INVALID = ProbeState(False, True, 0.03, 0.0, 0.02)
+UNLATCHED_SLIP = ProbeState(True, False, 0.0, 8.0, 0.02)
+S = GuardState
+
+
+@pytest.mark.parametrize("requested, applied, probe, state_in, expected, rule, state_out", [
+    (-1.0, 2.0, SOFT, S(), -1.0, "", S(True, False, False)),          # opening always passes
+    (2.0, 2.0, SOFT, S(), 2.0, "", S(True, False, False)),            # holding passes; soft seen at 2 N
+    (6.0, 2.0, OK, S(), 6.0, "", S()),                                # stiff: carry force allowed
+    (6.0, 2.0, SOFT, S(), 3.0, "OVERGRIP", S(True, False, False)),    # soft, no slip: light carry max
+    (3.0, 2.0, SOFT, S(), 3.0, "", S(True, False, False)),            # the expert's soft/light carry
+    (6.0, 3.0, SOFT, S(True), 3.0, "OVERGRIP", S(True)),              # soft memory persists
+    (2.0, 2.0, SLIPPING, S(True), 4.5, "SLIP", S(True, True, True)),  # slip -> regrasp, latched
+    (6.0, 4.5, SOFT, S(True, True), 6.0, "", S(True, True)),          # slip justified more force
+    (2.0, 4.5, OK, S(True, True, True), 4.5, "SLIP", S(True, True, True)),  # floor HOLDS
+    (-1.0, 4.5, OK, S(True, True, True), -1.0, "", S(True, True, False)),  # open clears latch only
+    (6.0, 6.0, STIFF_AT_6N, S(), 6.0, "", S()),                       # 6 N compression is not "soft"
+    (-1.0, 2.0, SLIPPING, S(), -1.0, "", S(True, False, False)),      # release never blocked
+    (3.0, 2.0, STALE, S(), 2.0, "STALE", S()),                        # stale data: no closing
+    (3.0, 2.0, INVALID, S(), 2.0, "STALE", S()),                      # invalid data: no closing
+    (2.0, -1.0, STALE, S(), 0.3, "STALE", S()),                       # ...except up to contact
+    (0.3, -1.0, INVALID, S(), 0.3, "", S()),                          # contact itself allowed
+    (2.0, 2.0, UNLATCHED_SLIP, S(), 2.0, "", S()),                    # nothing measured before W0
+    (9.0, 2.0, OK, S(), 7.0, "CAP", S()),                             # never above the gripper's max
 ])
-def test_guardrail_truth_table(requested, applied, probe, latched_in, expected, rule, latched_out):
-    result = guard_grip_force(requested, applied, probe, CONFIG, latched_in)
-    assert result == (pytest.approx(expected), rule, latched_out)
+def test_guardrail_truth_table(requested, applied, probe, state_in, expected, rule, state_out):
+    assert guard_grip_force(requested, applied, probe, CONFIG, state_in) == (
+        pytest.approx(expected), rule, state_out)

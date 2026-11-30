@@ -16,10 +16,11 @@
 #     every re-target; the window w stops wind-up if the arm is blocked.
 #   - 50 Hz control tick: guardrail on the held force with the LATEST probe
 #     metrics, publish the force (continuously re-asserted, like the FSM).
+#     GuardState (soft seen / slip seen / slip latched) persists per episode.
 #   - Measurement protocol (always on, guardrail or not, so ablations stay
 #     comparable): W0 is latched 0.5 s after the first contact command, and no
 #     squeeze above contact force is passed before it is latched. Without this,
-#     eps_vis has no reference and the crush metric is undefined.
+#     eps_vis has no reference, so softness and slip cannot be judged.
 #   - MICRO_LIFT is not detected: the slip rule applies whenever the block is
 #     gripped, since slipping is a hazard in every gripped phase.
 #   - Episode end: DONE once the gripper has gripped, re-opened, and the arm has
@@ -55,9 +56,8 @@ from rt1_physics_policy.dataset import preprocess_frames
 from rt1_physics_policy.export_quantize import make_session   # imports torch first (CUDA libs)
 from rt1_physics_policy.embed_prompts import load_embeddings
 from rt1_physics_policy.action_tokenizer import ActionTokenizer
-from rt1_physics_policy.config import EMBEDDINGS_PATH, NUM_FRAMES
-from rt1_physics_policy.physics_guardrail import GuardrailConfig, ProbeState, guard_grip_force
-
+from rt1_physics_policy.config import EMBED_PATH, NUMS_FRAMES
+from rt1_physics_policy.physics_guardrail import GuardrailConfig, GuardState, ProbeState, guard_grip_force
 from rt1_interfaces.msg import EpisodeInfo, FsmStatus, ProbeMetrics
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -97,26 +97,20 @@ class LiveInference(Node):
         run_dir                 = Path(declare("run_dir", "").value)
         self.precision          = declare("precision", "fp32").value
         providers               = list(declare(
-            "providers", 
-            [
-                "CUDAExecutionProvider", 
-                "CPUExecutionProvider"
-            ]
-        ).value)
+                                    "providers", 
+                                    [
+                                        "CUDAExecutionProvider", 
+                                        "CPUExecutionProvider"
+                                    ]
+                                ).value)
         embeddings_path         = declare(
-            "embeddings_path", 
-            str(EMBEDDINGS_PATH)
-        ).value
+                                    "embeddings_path", 
+                                    str(EMBED_PATH)
+                                ).value
         self.guardrail_enabled  = bool(declare("guardrail_enabled", True).value)
-        self.guard              = GuardrailConfig(
-            eps_max             = float(declare("eps_max", -1.0).value),
-            slip_threshold_px   = float(declare("slip_threshold_px", 6.0).value),
-            contact_force_n     = float(declare("contact_force_n", 0.3).value),
-            regrasp_force_n     = float(declare("regrasp_force_n", 4.5).value),
-            max_force_n         = float(declare("max_force_n", 7.0).value),
-            metrics_max_age_s   = float(declare("metrics_max_age_s", 0.1).value))
-        if self.guardrail_enabled and self.guard.eps_max <= 0.0:
-            raise ValueError("guardrail_enabled needs eps_max > 0 (from physics_stats)")
+        defaults                = GuardrailConfig()
+        self.guard              = GuardrailConfig(**{name: float(declare(name, value).value)
+                                    for name, value in vars(defaults).items()})
         self.open_force_n       = float(declare("open_force_n", -1.0).value)
         self.home_pose          = np.array(declare("pose_home", [0.0, -1.0, 0.3, 0.7]).value)
         self.home_time_s        = float(declare("home_time_s", 1.0).value)
@@ -207,14 +201,14 @@ class LiveInference(Node):
         )
 
     def reset_episode_memory(self):
-        self.frames             = collections.deque(maxlen=NUM_FRAMES)
+        self.frames             = collections.deque(maxlen=NUMS_FRAMES)
         self.prompt             = None
         self.q_cmd              = None
         self.force_request      = self.open_force_n
         self.force_applied      = self.open_force_n
         self.policy_steps       = 0
         self.seen_grip          = False
-        self.slip_latched       = False
+        self.guard_state        = GuardState()
         self.contact_since      = None
         self.last_latch_call    = None
         self.home_since         = None
@@ -338,9 +332,7 @@ class LiveInference(Node):
                                         self.seconds_since(Time.from_msg(metrics.header.stamp), now)
                                     )
             safe, rule, self.slip_latched = guard_grip_force(
-                                                requested, self.force_applied, 
-                                                probe, self.guard, self.slip_latched
-                                            )
+                requested, self.force_applied, probe, self.guard, self.guard_state)
         else:
             safe, rule              = requested, ""
         if rule and abs(safe - requested) > 1e-9:            # the command was changed
@@ -457,7 +449,7 @@ class LiveInference(Node):
             "failure_code"      : failure_code,
             "precision"         : self.precision, 
             "guardrail_enabled" : self.guardrail_enabled,
-            "eps_max"           : self.guard.eps_max, 
+            "guard_state"       : vars(self.guard_state), 
             "policy_steps"      : self.policy_steps,
             "stale_frames"      : self.stale_frames, 
             "interventions"     : len(self.events),
@@ -469,9 +461,7 @@ class LiveInference(Node):
                                     "values": [round(v, 2) for v in self.latencies_ms]
                                 },
         }
-        (self.log_dir / f"episode_{self.episode_id:05d}.json").write_text(
-                                                                    json.dumps(record, indent=1)
-                                                                )
+        (self.log_dir / f"episode_{self.episode_id:05d}.json").write_text(json.dumps(record, indent=1))
         self.get_logger().info(
             f"[ep {self.episode_id}] {STATE_NAMES[phase]} {failure_code} "
             f"after {self.policy_steps} steps, {len(self.events)} interventions"
