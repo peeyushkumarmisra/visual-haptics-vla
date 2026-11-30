@@ -409,10 +409,9 @@ class LiveInference(Node):
             image                   = self.latest_image, 
             prompt                  = self.prompt
             now                     = self.get_clock().now()
-            if image is None or self.seconds_since(
-                Time.from_msg(image.header.stamp), now)
-                > self.max_frame_age_s:
-                self.stale_frames += 1      # skip: the arm finishes its last 0.2 s move
+            if (image is None or self.seconds_since(Time.from_msg(image.header.stamp), now)
+                    > self.max_frame_age_s):
+                self.stale_frames += 1                       # skip: the arm finishes its last 0.2 s move
                 return
             self.frames.append(image_to_rgb(image))
             window                  = list(self.frames)

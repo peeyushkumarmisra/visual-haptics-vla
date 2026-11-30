@@ -37,7 +37,7 @@ from rt1_physics_policy.model_rt1_lite import RT1Lite
 from rt1_physics_policy.physics_loss import crush_penalty
 from rt1_physics_policy.embed_prompts import load_embeddings
 from rt1_physics_policy.action_tokenizer import ActionTokenizer
-from rt1_physics_policy.config import ACTION_NAMES, EMBEDDINGS_PATH, NUM_BINS, RUNS_ROOT
+from rt1_physics_policy.config import ACTION_NAME, EMBED_PATH, NUM_BINS, RUNS_ROOT
 from rt1_physics_policy.dataset import EpisodeWindowDataset, load_usable_episodes, split_by_episode
 
 MODEL_CONFIG = {
@@ -55,7 +55,7 @@ MODEL_CONFIG = {
 
 # --- 1. SHARED HELPERS (also used by validate_offline and export_quantize) --------
 def load_run(run_dir, checkpoint="best.pt", device='cpu'):
-    state = torch.load(Path(run_dir) / checkpoint, map_location=device, weight_only=False)
+    state = torch.load(Path(run_dir) / checkpoint, map_location=device, weights_only=False)
     model = RT1Lite(**state['model_config'], pretrained=False)
     model.load_state_dict(state['model'])
     return model.to(device).eval(), ActionTokenizer.from_dict(state["tokenizer"]), state
@@ -67,7 +67,7 @@ def compute_losses(model, batch, grip_centres, device, use_amp, eps_max, lambda_
     with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
         logits = model(frames, prompt)
     logits  = logits.float()
-    ce      = F.cross_entropy(logits.reshape(-1, NUM_BINS), token.reshape(-1))
+    ce      = F.cross_entropy(logits.reshape(-1, NUM_BINS), tokens.reshape(-1))
     physics = torch.zeros((), device=device)
     if eps_max is not None:
         physics = crush_penalty(
@@ -95,9 +95,9 @@ def evaluate(model, loader, tokenizer, device, use_amp, eps_max=None, lambda_cru
     correct     = np.zeros(5)
     abs_error   = np.zeros(5)
     for batch in loader:
-        -, ce, physics, logits = compute_losses(model, batch, grip_centres, device,
+        _, ce, physics, logits = compute_losses(model, batch, grip_centres, device,
                                                 use_amp, eps_max, lambda_crush)
-        predicted = logits.argmax(dim=1).cpu().numpy()
+        predicted = logits.argmax(dim=-1).cpu().numpy()
         n = predicted.shape[0]
         totals['ce'] += ce.item()*n
         totals['physics'] += physics.item()*n
@@ -148,7 +148,7 @@ def overfit_one_batch(model, batch, optimizer, grip_centres, device, use_amp, st
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--train-dir",  default="/workspace/data/train")
-    parser.add_argument("--embeddings", default=str(EMBEDDINGS_PATH))
+    parser.add_argument("--embeddings", default=str(EMBED_PATH))
     parser.add_argument("--runs-root",  default=str(RUNS_ROOT))
     parser.add_argument("--run-name",   required=True)
     parser.add_argument("--epochs",             type=int,   default=20)
@@ -240,8 +240,8 @@ def main():
         },indent=1))
     columns = (
         ["epoch", "train_ce", "train_physics", "val_ce", "val_physics"] + 
-        [f"acc_{n}" for n in ACTION_NAMES] + 
-        [f"mae_{n}" for n in ACTION_NAMES] + 
+        [f"acc_{n}" for n in ACTION_NAME] + 
+        [f"mae_{n}" for n in ACTION_NAME] + 
         ["peak_alloc_gb", "peak_reserved_gb", "minutes"]
     )
     with (run_dir / "log.csv").open("w", newline="") as handle:

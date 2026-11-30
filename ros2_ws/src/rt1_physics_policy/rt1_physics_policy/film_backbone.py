@@ -27,7 +27,7 @@ class FilmBackbone(nn.Module):
     def __init__(self, embed_dim=384, pretrained=True):
         super().__init__()
         if pretrained:
-            weights = MobileNet_V3_Small_Weights.IMAFENET1k_V1
+            weights = MobileNet_V3_Small_Weights.IMAGENET1K_V1
         else:
             weights = None
         self.features = mobilenet_v3_small(weights=weights).features

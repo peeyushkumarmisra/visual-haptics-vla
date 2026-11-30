@@ -71,8 +71,8 @@ def main():
     parser.add_argument("--expert", default="/workspace/data/eval", help="reference row")
     args = parser.parse_args()
     rows = []
-    sources = [("expert (reference)", args.expert, "")] + 
-        [(c, Path(args.root) / c, Path(args.root) / f"{c}_guardrail") for c in args.configs]
+    sources = [("expert (reference)", args.expert, "")] + [
+        (c, Path(args.root) / c, Path(args.root) / f"{c}_guardrail") for c in args.configs]
     for name, episode_root, guard_root in sources:
         summary = summarize(episode_root, guard_root, args.eps_max)
         if summary:

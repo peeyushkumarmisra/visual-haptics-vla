@@ -81,27 +81,27 @@ def load_usable_episodes(split_dir):
         raise SystemExit(f"No Usable episodes in {split_dir}")
     return episodes
 
-def split_by_episode(episode, val_fraction=0.1, seed=0):
+def split_by_episode(episodes, val_fraction=0.1, seed=0):
     """
     Stratified per (prompt, stiffness, mass) cell; at least one val episode per cell.
     """
     cells = collections.defaultdict(list)
-    for ep in episode:
-        cells[(episode["prompt_id"], ep["stiffness_class"], ep["mass_class"])].append(ep)
-    rng             = random.Random(seed)
-    train, val      = [], []
-    for k in sorted(cells):
-        members     = sorted(cells[k], k=lambda e:e["name"])
+    for ep in episodes:
+        cells[(ep["prompt_id"], ep["stiffness_class"], ep["mass_class"])].append(ep)
+    rng = random.Random(seed)
+    train, val = [], []
+    for key in sorted(cells):
+        members = sorted(cells[key], key=lambda e: e["name"])
         rng.shuffle(members)
-        num_val     = max(1, round(val_fraction * len(members)))
-        val        += members[:num_val]
-        train      += members[num_val:]
+        num_val = max(1, round(val_fraction * len(members)))
+        val += members[:num_val]
+        train += members[num_val:]
     return train, val
 
 # --- 2. DATASET -------------------------------------------------------------------
 class EpisodeWindowDataset(Dataset):
 
-    def __int__(self, episodes, tokenizer, embeddings, augment=False, num_frames=NUMS_FRAMES):
+    def __init__(self, episodes, tokenizer, embeddings, augment=False, num_frames=NUMS_FRAMES):
         self.episodes           = episodes
         self.embeddings         = embeddings
         self.augment            = augment 

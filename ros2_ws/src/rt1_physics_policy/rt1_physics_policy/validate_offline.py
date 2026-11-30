@@ -28,7 +28,7 @@ from torch.utils.data import DataLoader, Subset
 from rt1_physics_policy.train import evaluate, load_run
 from rt1_physics_policy.embed_prompts import load_embeddings
 from rt1_physics_policy.dataset import EpisodeWindowDataset, load_usable_episodes
-from rt1_physics_policy.config import ACTION_NAMES, EMBEDDINGS_PATH, FSM_ROUTE_BIN, PROMPT_SWAP
+from rt1_physics_policy.config import ACTION_NAME, EMBED_PATH, FSM_ROUTE_BIN, PROMPT_SWAP
 
 
 def onset_windows(episodes, onset_steps, threshold_rad):
@@ -68,7 +68,7 @@ def main():
     parser.add_argument("--run",    required=True)
     parser.add_argument("--checkpoint",                 default="best.pt")
     parser.add_argument("--eval-dir",                   default="/workspace/data/eval")
-    parser.add_argument("--embeddings",                 default=str(EMBEDDINGS_PATH))
+    parser.add_argument("--embeddings",                 default=str(EMBED_PATH))
     parser.add_argument("--onset-steps",    type=int,   default=3)
     parser.add_argument("--onset-threshold",type=float, default=0.002, help="rad per 0.2 s step")
     args = parser.parse_args()
@@ -95,7 +95,7 @@ def main():
                     device.type == "cuda"
                 )
         print(f"\n{split_name}: {len(episodes)} episodes, {metrics['n']} windows, CE {metrics['ce']:.4f}")
-        for name, accuracy, error in zip(ACTION_NAMES, metrics["token_acc"], metrics["mae"]):
+        for name, accuracy, error in zip(ACTION_NAME, metrics["token_acc"], metrics["mae"]):
             unit = "N" if name.startswith("grip") else "rad"
             print(f"  {name:15s} token acc {accuracy:6.1%}   MAE {error:.5f} {unit}")
         windows = onset_windows(episodes, args.onset_steps, args.onset_threshold)
