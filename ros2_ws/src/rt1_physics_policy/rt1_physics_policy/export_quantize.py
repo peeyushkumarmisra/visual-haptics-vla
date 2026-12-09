@@ -36,7 +36,7 @@ import onnxruntime as ort
 from rt1_physics_policy.train import load_run
 from rt1_physics_policy.embed_prompts import load_embeddings
 from rt1_physics_policy.dataset import EpisodeWindowDataset, load_usable_episodes
-from rt1_physics_policy.config import EMBEDDINGS_PATH, EMBED_DIM, IMAGE_SIZE, NUM_FRAMES
+from rt1_physics_policy.config import EMBED_PATH, EMBED_DIM, IMAGE_SIZE, NUMS_FRAMES
 
 
 PROVIDERS = ("TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider")
@@ -64,7 +64,7 @@ class HalfPrecision(nn.Module):
 
 
 def export(model, path, device):
-    frames = torch.zeros(1, NUM_FRAMES, 3, IMAGE_SIZE, IMAGE_SIZE, device=device)
+    frames = torch.zeros(1, NUMS_FRAMES, 3, IMAGE_SIZE, IMAGE_SIZE, device=device)
     prompt = torch.zeros(1, EMBED_DIM, device=device)
     torch.onnx.export(
         model, 
@@ -163,7 +163,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run",            required=True)
     parser.add_argument("--checkpoint",                         default="best.pt")
-    parser.add_argument("--embeddings",                         default=str(EMBEDDINGS_PATH))
+    parser.add_argument("--embeddings",                         default=str(EMBED_PATH))
     parser.add_argument("--parity-windows",         type=int,   default=100)
     parser.add_argument("--calibration-windows",    type=int,   default=200)
     parser.add_argument("--iterations",             type=int,   default=200)

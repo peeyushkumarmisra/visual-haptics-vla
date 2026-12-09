@@ -4,10 +4,16 @@
 #
 # ros2 launch rt1_physics_policy policy_eval.launch.py config:=full \
 #     run_dir:=/workspace/data/runs/route_g03 guardrail:=true precision:=fp32
+#
+# DEBUG ONLY (default off): replay_episode_dir:=/workspace/data/eval/episode_00000 makes the
+# live node send that expert episode's logged actions instead of the ONNX output (the model
+# still runs, for identical timing). Used by E1 to test the arm/gripper plumbing. Never set
+# it for an evaluation run: publish the block and /episode/info for that episode yourself.
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -22,6 +28,8 @@ def generate_launch_description():
         "seed": "9012",                            # same seed => same blocks for every config
         "episodes_per_cell": "13",                 # 8 cells x 13 = 104 episodes
         "data_root": "/workspace/data/closed_loop",
+        "windup_guard_rad": "0.5",                 # F5: wind-up guard around the measured joints (was joint_window_rad)
+        "replay_episode_dir": "",                  # DEBUG ONLY (E1): replay an expert episode's actions
     }
 
     def node(package, executable, params):
@@ -39,6 +47,8 @@ def generate_launch_description():
                  {"run_dir": arg("run_dir"), "precision": arg("precision"),
                   "guardrail_enabled": arg("guardrail"),
                   "max_policy_steps": arg("max_policy_steps"),
+                  "windup_guard_rad": ParameterValue(arg("windup_guard_rad"), value_type=float),
+                  "replay_episode_dir": ParameterValue(arg("replay_episode_dir"), value_type=str),
                   "guardrail_log_dir": PathJoinSubstitution(
                       [arg("data_root"), [arg("config"), "_guardrail"]])}),
             node("rt1_data_pipeline", "episode_logger.py",
