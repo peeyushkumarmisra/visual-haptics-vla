@@ -4,7 +4,7 @@ Simulation-only research prototype. Closed-loop numbers below are development re
 
 ## v1.0: Stage 1 + 2 and packaging (12 Dec 2026)
 
-Code: commit `e690abe` (see the note below). Packaging: README, docs, licence.
+Code: commit `e49d36f`. Packaging: README, docs, licence.
 
 **Stage 1: runtime fixes**
 - Gripper centring controller: centring off while opening; K 150 → 400 N/m, D 7.5 → 10.
@@ -34,8 +34,6 @@ Code: commit `e690abe` (see the note below). Packaging: README, docs, licence.
 **Packaging**
 - README, `docs/RESULTS.md`, `docs/ENGINEERING_LOG.md`, MIT licence, `.gitignore` update.
 - Comment-only fix in `run_closed_loop_eval.sh`.
-
-> **Note on commit `e690abe`.** Its message is the placeholder `<what you changed, in a line>`. It contains the Stage 1 + 2 code changes listed above: `gripper_centering_controller.cpp`, `controllers.yaml`, `physics_guardrail.py`, `live_inference_node.py`, `model_rt1_lite.py`, `dataset.py`, `train.py`, `export_quantize.py`, `validate_offline.py`, `config.py` and `test_policy.py`.
 
 ## v0.4: Phase 4 closed-loop bring-up (5–9 Dec 2026)
 
