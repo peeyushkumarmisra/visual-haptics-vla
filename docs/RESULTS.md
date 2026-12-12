@@ -88,7 +88,7 @@ Source: `data/closed_loop/step3_tables_full_only.md`, `PHASE4_REPORT.md`, `e1_ce
 |---|---|
 | Success (DONE and in target bin) | 0 / 48 (0%) |
 | Landed in target bin (DONE not required) | 6 / 48 |
-| Over-grip (soft + light, n = 12) | 66.7% |
+| Over-grip (soft + light) | 8 / 12 (66.7%) |
 | Wrong bin | 6.2% |
 | Landed in neither bin ("drop") | 81.2% |
 | Interventions, ticks (events) | OVERGRIP 660 (19), SLIP 3,273 (72), STALE 6,064 (134) |
@@ -107,15 +107,15 @@ Source: `data/closed_loop/<run>/` and `<run>_guardrail/`. Metrics were recompute
 - n = 8 per run: one episode per (prompt × stiffness × mass) cell, seed 9012.
 - The **same 8 episodes** were used to tune the Stage 1 and Stage 2 fixes. These are development numbers, not a held-out evaluation.
 - Single-episode resolution is 12.5 points, and the intervals overlap almost completely.
-- Definitions: success = DONE and landed in the target bin. Over-grip = share of the 2 soft + light episodes where the commanded force ever exceeded 3.05 N. "Drop" = landed in neither bin (the block was dropped or never delivered).
+- Definitions: success = DONE and landed in the target bin. Over-grip = soft + light episodes (2 per run) where the commanded force ever exceeded 3.05 N. "Drop" = landed in neither bin (the block was dropped or never delivered).
 - Max 138 policy steps, FP32 ONNX on CPU.
 
-| Run | Model / change | Success (first attempts) | 95% CI | Over-grip (n = 2) | Wrong bin | Drop | p50 / p95 ms | Tag |
+| Run | Model / change | Success (first attempts) | 95% CI | Over-grip (soft + light) | Wrong bin | Drop | p50 / p95 ms | Tag |
 |---|---|---|---|---|---|---|---|---|
-| smoke_fix | sweep_g0.3 + Stage 1 runtime fixes | 0 / 8 (0%) | 0–32% | 50% | 12.5% | 87.5% | 35.0 / 57.6 | CAVEAT |
-| smoke_stage2b | stage2_g03 (7-D proprio) | 7 / 8 (87.5%) | 53–98% | **100% (guardrail bug)** | 0% | 12.5% | 28.3 / 47.2 | CAVEAT: invalid as a result (2/2 over-grip) |
-| fix_guard | + `in_soft_carry`, `check_done` fix | 4 / 8 (50%) | 22–78% | 0% | 0% | 37.5% | 30.2 / 47.3 | CAVEAT |
-| **fix_guard_g01** (final config) | + ONNX `intra_op_num_threads` 2 | **4 / 8 (50%)**; 5 / 8 with one rerun¹ | 22–78% (5/8: 31–86%) | 0%² | 0% | 37.5%² | 23.7 / 32.9 ms | CAVEAT |
+| smoke_fix | sweep_g0.3 + Stage 1 runtime fixes | 0 / 8 (0%) | 0–32% | 1 / 2 | 12.5% | 87.5% | 35.0 / 57.6 | CAVEAT |
+| smoke_stage2b | stage2_g03 (7-D proprio) | 7 / 8 (87.5%) | 53–98% | **2 / 2 (guardrail bug)** | 0% | 12.5% | 28.3 / 47.2 | CAVEAT: invalid as a result |
+| fix_guard | + `in_soft_carry`, `check_done` fix | 4 / 8 (50%) | 22–78% | 0 / 2 | 0% | 37.5% | 30.2 / 47.3 | CAVEAT |
+| **fix_guard_g01** (final config) | + ONNX `intra_op_num_threads` 2 | **4 / 8 (50%)**; 5 / 8 with one rerun¹ | 22–78% (5/8: 31–86%) | 0 / 1 scorable first attempts; 0 / 2 saved² | 0% | 37.5%² | 23.7 / 32.9 ms | CAVEAT |
 | smoke_cuda (rejected) | PyTorch CUDA next to Gazebo | 0 / 8 | n/a | n/a | n/a | n/a | 321 / 458 ms | CAVEAT |
 
 ¹ **Episode 0 of fix_guard_g01 was run twice.**
@@ -125,20 +125,24 @@ Source: `data/closed_loop/<run>/` and `<run>_guardrail/`. Metrics were recompute
 - Episode 1's first attempt was interrupted 18 s in by the same Ctrl-C, before it had an outcome.
 - smoke_fix, smoke_stage2b and fix_guard each have exactly one policy stack covering their episodes and 8 summary rows: no reruns.
 
-² Computed on the 8 saved episodes, which include the rerun of episode 0. The first attempt's step data was overwritten and cannot be scored.
+² Wrong bin, drop and latency are computed on the 8 saved episodes, which include the rerun of episode 0. The first attempt's step data was overwritten and cannot be scored, so its over-grip is unknown. The soft + light episodes are 0 and 4: episode 4 (0/1) is scorable on its first attempt.
 
-**Per prompt and block, fix_guard_g01** (from `summary.csv`):
+**Success breakdowns** (from `summary.csv`; each split adds up to the run's total):
 
-| Cell | First attempt | Saved run |
-|---|---|---|
-| P_STIFF_0 (4 cells) | 3 / 4 | 4 / 4 |
-| P_STIFF_1 (4 cells) | 1 / 4 | 1 / 4 |
-| Light blocks landed in target | 2 / 4 | 3 / 4 |
-| Heavy blocks landed in target | 2 / 4 | 2 / 4 |
+| Split | fix_guard_g01, first attempts (headline) | fix_guard_g01, saved run (with rerun) | fix_guard (no reruns) |
+|---|---|---|---|
+| P_STIFF_0 / P_STIFF_1 | 3 / 4 + 1 / 4 = 4 / 8 | 4 / 4 + 1 / 4 = 5 / 8 | 2 / 4 + 2 / 4 = 4 / 8 |
+| Light / heavy (0.45–0.49 kg) | 2 / 4 + 2 / 4 = 4 / 8 | 3 / 4 + 2 / 4 = 5 / 8 | 3 / 4 + 1 / 4 = 4 / 8 |
+| Soft / stiff | 1 / 4 + 3 / 4 = 4 / 8 | 2 / 4 + 3 / 4 = 5 / 8 | 2 / 4 + 2 / 4 = 4 / 8 |
+| Over-grip (soft + light) | 0 / 1 scorable (ep 0 unknown) | 0 / 2 | 0 / 2 |
 
-In fix_guard, light blocks landed in the target bin 4/4 and heavy blocks (0.45–0.49 kg) 1/4. In fix_guard_g01, heavy blocks landed 2/4.
+In fix_guard_g01 every block that landed in its target bin also reached DONE. In fix_guard, episode 0 (P_STIFF_0, soft/light) landed in the target bin but timed out before DONE, so it is not a success: light blocks landed in the target bin 4/4 but succeeded 3/4.
 
 Interventions per episode (mean of guardrail ticks): smoke_fix 4.875, smoke_stage2b 1.875, fix_guard 4.0, fix_guard_g01 4.875.
+
+## Known confound: finger positions in the proprio input (not ablated)
+
+The Stage 2 policy receives `gripper_pos` (both finger positions) as part of its 7-D proprio vector, as well as the commanded grip force. At 2 N, a soft k = 400 N/m block compresses about 5 mm per plate (4.975 mm, Phase 1). That is directly visible in the finger positions, so the policy may read stiffness from proprioception instead of from the camera. No ablation has been run. The planned check is to zero `gripper_pos` at inference and re-run the routing accuracy and G4 prompt-swap checks. Until then, the Stage 2 results cannot be attributed to vision.
 
 ## Timing (VALID)
 

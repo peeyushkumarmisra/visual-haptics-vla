@@ -27,7 +27,8 @@ Code: commit `e690abe` (see the note below). Packaging: README, docs, licence.
 
 **Results (development, n = 8, same 8 tuning episodes, seed 9012)**
 - fix_guard_g01: 4/8 success on first attempts (95% CI 22–78%); 5/8 with one rerun of episode 0.
-- 0/2 over-grip, 0% wrong bin; p50 / p95 23.7 / 32.9 ms.
+- Over-grip 0/1 scorable first attempts (0/2 in the saved episodes), 0% wrong bin; p50 / p95 23.7 / 32.9 ms.
+- The Stage 2 policy also receives finger positions, so stiffness may be read from proprioception; not ablated.
 - No held-out evaluation yet.
 
 **Packaging**
@@ -47,7 +48,7 @@ Commit `4bb1115`.
   - F7: workspace floor
 - E1 expert-action replay tool, `sim_watchdog.py`, `restart_sim.sh` and the resumable `run_closed_loop_eval.sh`.
 - Results (superseded):
-  - `full` n = 48: 0/48 success, 66.7% over-grip, 47/48 finger jam
+  - `full` n = 48: 0/48 success, over-grip 8/12 soft + light episodes, 47/48 finger jam
   - E1 executor ceiling: 5/11
 
 ## v0.3: Phase 3 model and training (29–30 Nov 2026)

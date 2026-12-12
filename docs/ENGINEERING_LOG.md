@@ -39,7 +39,7 @@ Terms:
 | 5 Dec | **Gripper went through the table** (links at z −0.147 m) | Policy drove the tip below the table; nothing prevented it | F7: **workspace floor** (`floor_z_m`, FK on the URDF chain, applied to p1 and p2); `sim_watchdog.py` (RTF < 0.25 for 60 s or link z < −0.05 m → invalidate and restart); `restart_sim.sh` | Invalid runs moved aside, never scored; E1 3/3 after F7 |
 | 5 Dec | `pkill -f "gz sim"` killed the operator's own shell | Unanchored process pattern | All patterns anchored to exact command lines | Match exactly 7 sim processes |
 | 5 Dec | GUI relaunch: `OGRE EXCEPTION: Out of GPU memory` | WSLg had not released the previous GUI's GPU memory | Wait 20 s, watch for GUI crash, retry ×3 | Healthy restarts, then a hard stop after ~10 restarts (needs `wsl --shutdown`) |
-| 5 Dec | Full run, n = 48 | — | — | 0/48 success, 66.7% over-grip (soft+light), 81.2% drop, 47/48 jam (superseded) |
+| 5 Dec | Full run, n = 48 | — | — | 0/48 success, over-grip 8/12 soft + light episodes, 81.2% drop, 47/48 jam (superseded) |
 
 ## Stage 1: runtime fixes (9 Dec 2026)
 
@@ -47,7 +47,7 @@ Terms:
 |---|---|---|---|---|
 | 9 Dec | **Finger jam** 47/48, release fails | With `<mimic>` dropped by DART, the centring controller is the only finger coupling; with fingers at −0.011 / +0.020 m during an open command, the centring term (−2.325 N) made the right finger's effort −1.325 N, a closing force; K 150 too soft for 0.5 kg in swing | Centring disabled while opening (`squeeze ≤ 0`); K 150 → 400 N/m, D 7.5 → 10 | Asymmetry 31 mm → 0.1–1.7 mm |
 | 9 Dec | Missed slip on heavy blocks | Slip was recorded only while force was *requested*; an immediate re-open cleared it | Separate physical `gripping` from requested `holding` | Heavy regrasp kept |
-| 9 Dec | **False SLIP while opening** (3,273 ticks) | Fingers wider than W0 move the markers: dy_rel 20–34 px | `min_grip_eps = −0.05`: ignore slip when wider than W0 | Over-grip 66.7% → 0% (fix_guard) |
+| 9 Dec | **False SLIP while opening** (3,273 ticks) | Fingers wider than W0 move the markers: dy_rel 20–34 px | `min_grip_eps = −0.05`: ignore slip when wider than W0 | Over-grip 8/12 (Phase 4 `full`) → 0/2 (fix_guard) soft + light episodes |
 | 9 Dec | Stiff blocks judged soft (**camera-strain lag**) | After a 6 → 0.3 N step, stale frames still showed eps ≈ 0.118 | `soft_cooldown`: 4 ticks (80 ms) after force > 2.05 N | False soft on stiff blocks 0% |
 | 9 Dec | STALE locked carry force down mid-air (6,064 ticks) | Side camera sees z 0–65 mm only; probe invalid when lifted | `in_carry` (tip z > 0.055 m or \|j1\| > 0.15 rad) keeps the carry force while CAP/OVERGRIP still apply | STALE 126 → 0–5 ticks/episode |
 | 9 Dec | W0 latched mid-descent (−9.71 px bias) | Latch checked finger stillness only | Require finger *and* arm stillness for 3 ticks; 1.5 s pre-latch timeout | W0 89.3–92.0 px, dy_rel ≈ 0, 8/8 |
@@ -63,7 +63,7 @@ Terms:
 | 10–11 Dec | Empty-handed second pick after a correct placement | Without HOME rows the policy left home at once; `check_done` waited for a HOME hold | `check_done`: grip → route → release → retreat high or near home | Clean DONE in ~38–50 s |
 | 11 Dec | Live latency 30 / 47 ms vs 8.5 ms idle (**ONNX thread contention**) | ONNX Runtime's default thread pool competed with Gazebo/DART | `intra_op_num_threads = 2`, `inter_op = 1` | p50 / p95 23.7 / 32.9 ms (fix_guard_g01) |
 | 11 Dec | Try PyTorch CUDA live | Shares the GTX 1650 with Gazebo rendering | Rejected | 321 / 458 ms, 0/8 |
-| 11 Dec | Final dev config fix_guard_g01 | — | — | **4/8 first attempts** (5/8 with one rerun of episode 0); n = 8 on the tuning episodes; see `RESULTS.md` |
+| 11 Dec | Final dev config fix_guard_g01 | — | — | **4/8 first attempts** (5/8 with one rerun of episode 0); over-grip 0/1 scorable first attempts (0/2 saved); n = 8 on the tuning episodes; see `RESULTS.md` |
 
 ## Tried and reverted (Stage 1 + 2)
 
@@ -79,4 +79,5 @@ Terms:
 - `position_proportional_gain` is 0.04 in `controllers.yaml`; the training data was collected at 0.01. Untested.
 - `restart_sim.sh` crash pattern omits `Segmentation fault` (3-minute wait instead of a fast retry).
 - E1 ceiling not re-measured after the Stage 1 executor changes.
+- Proprio confound: the Stage 2 policy also receives finger positions (`gripper_pos`). A soft k 400 block compresses about 5 mm per plate at 2 N, so stiffness may be read from proprioception, not vision. Not ablated; the check is to zero `gripper_pos` at inference and re-run the routing and G4 checks.
 - `stage2_g0` (λ 0) not trained, so the 4-config G5 table is not computable for Stage 2.
