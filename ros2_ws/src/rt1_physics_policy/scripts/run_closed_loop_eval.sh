@@ -3,8 +3,12 @@
 # run_closed_loop_eval.sh   (Phase 4, step 2)
 # -----------------------------------------------------------------------------
 # Unattended 4 x 48 closed-loop evaluation with the FROZEN executor
-# (F2, F3, F5, F6, F7; windup_guard_rad 0.5, floor_z_m 0.0278 from the node defaults;
-# gripper K 150). The simulation must already be running (GUI, as in Phase 2).
+# (F2, F3, F5, F6, F7; windup_guard_rad 0.5 and floor_z_m from the node defaults).
+# Phase 4 ran with floor_z_m 0.0278 and gripper K 150; after the Stage 1 fixes the node
+# default is floor_z_m 0.024 and controllers.yaml has K 400 / D 10.
+# NOTE: CONFIGS below still point at the Phase 4 models (sweep_g0.3, route_w5). The Stage 2
+# development runs (stage2_g03) were launched with policy_eval.launch.py directly.
+# The simulation must already be running (GUI, as in Phase 2).
 #   nohup scripts/run_closed_loop_eval.sh [seconds_per_episode] > /dev/null 2>&1 &
 #
 # Per config (order: full, no_guardrail, no_physics, baseline):
