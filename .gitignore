@@ -28,3 +28,14 @@ runs/
 .idea/
 *.swp
 .DS_Store
+# == Packaging (v1.0) ==
+# Agent / tool state
+.claude/
+.pytest_cache/
+# Internal hand-off notes and the raw Stage 1+2 report (local paths, unreviewed headline)
+data/PHASE4_HANDOFF.md
+docs/sources/
+# Secrets
+.env
+*.key
+*.pem
