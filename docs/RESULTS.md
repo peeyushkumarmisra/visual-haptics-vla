@@ -138,7 +138,7 @@ Source: `data/closed_loop/<run>/` and `<run>_guardrail/`. Metrics were recompute
 
 In fix_guard_g01 every block that landed in its target bin also reached DONE. In fix_guard, episode 0 (P_STIFF_0, soft/light) landed in the target bin but timed out before DONE, so it is not a success: light blocks landed in the target bin 4/4 but succeeded 3/4.
 
-Interventions per episode (mean of guardrail ticks): smoke_fix 4.875, smoke_stage2b 1.875, fix_guard 4.0, fix_guard_g01 4.875.
+Guardrail interventions per episode (mean number of intervention events; the `interventions` field of `<run>_guardrail/*.json`, ticks are counted separately): smoke_fix 4.875, smoke_stage2b 1.875, fix_guard 4.0, fix_guard_g01 4.875.
 
 ## Known confound: finger positions in the proprio input (not ablated)
 
