@@ -78,17 +78,19 @@ def test_token_learner_shape():
 # --- 3.4 -------------------------------------------------------------------------------
 def test_model_shape_causality_and_size():
     model = RT1Lite(pretrained=False).eval()
-    frames, prompt = torch.randn(2, 6, 3, 224, 224), torch.randn(2, 384)
+    frames = torch.randn(2, 6, 3, 224, 224)
+    states = torch.randn(2, 6, 7)
+    prompt = torch.randn(2, 384)
     with torch.no_grad():
-        assert model(frames, prompt).shape == (2, 5, 256)
-        actions, route = model.forward_all(frames, prompt)
-        assert torch.equal(actions, model(frames, prompt)) and route.shape == (2, 2)
-        before = model.encode(frames, prompt)
+        assert model(frames, states, prompt).shape == (2, 5, 256)
+        actions, route = model.forward_all(frames, states, prompt)
+        assert torch.equal(actions, model(frames, states, prompt)) and route.shape == (2, 2)
+        before = model.encode(frames, states, prompt)
         changed = frames.clone()
         changed[:, 5] = torch.randn_like(changed[:, 5])
-        after = model.encode(changed, prompt)
-    assert torch.allclose(before[:, :40], after[:, :40], atol=1e-5)    # frames 1-5 untouched
-    assert not torch.allclose(before[:, 40:], after[:, 40:])            # frame 6 did change
+        after = model.encode(changed, states, prompt)
+    assert torch.allclose(before[:, :45], after[:, :45], atol=1e-5)    # frames 1-5 untouched (5 x 9)
+    assert not torch.allclose(before[:, 45:], after[:, 45:])            # frame 6 did change
     millions = sum(p.numel() for p in model.parameters()) / 1e6
     print(f"parameters: {millions:.2f} M")
     assert 3.0 < millions < 7.0
@@ -114,7 +116,8 @@ def test_overgrip_penalty():
 CONFIG = GuardrailConfig()
 OK = ProbeState(valid=True, latched=True, eps_vis=0.03, dy_rel_px=0.0, age_s=0.02)
 SOFT = ProbeState(True, True, 0.15, 0.0, 0.02)          # soft block, compressed
-SLIPPING = ProbeState(True, True, 0.15, 8.0, 0.02)
+SLIPPING = ProbeState(True, True, 0.15, 10.0, 0.02)
+OPENING_SLIP = ProbeState(True, True, -0.45, 25.0, 0.02)  # fingers wider than W0 while opening
 STIFF_AT_6N = ProbeState(True, True, 0.11, 0.0, 0.02)   # stiff blocks reach 0.118 at 6 N
 STALE = ProbeState(True, True, 0.03, 0.0, 0.5)
 INVALID = ProbeState(False, True, 0.03, 0.0, 0.02)
@@ -122,26 +125,32 @@ UNLATCHED_SLIP = ProbeState(True, False, 0.0, 8.0, 0.02)
 S = GuardState
 
 
-@pytest.mark.parametrize("requested, applied, probe, state_in, expected, rule, state_out", [
-    (-1.0, 2.0, SOFT, S(), -1.0, "", S(True, False, False)),          # opening always passes
-    (2.0, 2.0, SOFT, S(), 2.0, "", S(True, False, False)),            # holding passes; soft seen at 2 N
-    (6.0, 2.0, OK, S(), 6.0, "", S()),                                # stiff: carry force allowed
-    (6.0, 2.0, SOFT, S(), 3.0, "OVERGRIP", S(True, False, False)),    # soft, no slip: light carry max
-    (3.0, 2.0, SOFT, S(), 3.0, "", S(True, False, False)),            # the expert's soft/light carry
-    (6.0, 3.0, SOFT, S(True), 3.0, "OVERGRIP", S(True)),              # soft memory persists
-    (2.0, 2.0, SLIPPING, S(True), 4.5, "SLIP", S(True, True, True)),  # slip -> regrasp, latched
-    (6.0, 4.5, SOFT, S(True, True), 6.0, "", S(True, True)),          # slip justified more force
-    (2.0, 4.5, OK, S(True, True, True), 4.5, "SLIP", S(True, True, True)),  # floor HOLDS
-    (-1.0, 4.5, OK, S(True, True, True), -1.0, "", S(True, True, False)),  # open clears latch only
-    (6.0, 6.0, STIFF_AT_6N, S(), 6.0, "", S()),                       # 6 N compression is not "soft"
-    (-1.0, 2.0, SLIPPING, S(), -1.0, "", S(True, False, False)),      # release never blocked
-    (3.0, 2.0, STALE, S(), 2.0, "STALE", S()),                        # stale data: no closing
-    (3.0, 2.0, INVALID, S(), 2.0, "STALE", S()),                      # invalid data: no closing
-    (2.0, -1.0, STALE, S(), 0.3, "STALE", S()),                       # ...except up to contact
-    (0.3, -1.0, INVALID, S(), 0.3, "", S()),                          # contact itself allowed
-    (2.0, 2.0, UNLATCHED_SLIP, S(), 2.0, "", S()),                    # nothing measured before W0
-    (9.0, 2.0, OK, S(), 7.0, "CAP", S()),                             # never above the gripper's max
+@pytest.mark.parametrize("requested, applied, probe, state_in, in_carry, expected, rule, state_out", [
+    (-1.0, 2.0, SOFT, S(), False, -1.0, "", S(True, False, False, 0)),            # opening always passes
+    (2.0, 2.0, SOFT, S(), False, 2.0, "", S(True, False, False, 0)),              # holding passes; soft seen at 2 N
+    (6.0, 2.0, OK, S(), False, 6.0, "", S()),                                     # stiff: carry force allowed
+    (6.0, 2.0, SOFT, S(), False, 3.0, "OVERGRIP", S(True, False, False, 0)),      # soft, no slip: light carry max
+    (3.0, 2.0, SOFT, S(), False, 3.0, "", S(True, False, False, 0)),              # the expert's soft/light carry
+    (6.0, 3.0, SOFT, S(True), False, 3.0, "OVERGRIP", S(True, False, False, 4)),  # soft memory persists
+    (2.0, 2.0, SLIPPING, S(True), False, 4.5, "SLIP", S(True, True, True, 0)),    # slip -> regrasp, latched
+    (6.0, 4.5, SOFT, S(True, True), False, 6.0, "", S(True, True, False, 4)),     # slip justified more force
+    (2.0, 4.5, OK, S(True, True, True), False, 4.5, "SLIP", S(True, True, True, 4)),   # floor HOLDS
+    (-1.0, 4.5, OK, S(True, True, True), False, -1.0, "", S(True, True, False, 4)),    # open clears latch only
+    (6.0, 6.0, STIFF_AT_6N, S(), False, 6.0, "", S(False, False, False, 4)),      # 6 N compression is not "soft"
+    (-1.0, 2.0, SLIPPING, S(), False, -1.0, "", S(True, True, False, 0)),         # release passes AND records slip_seen
+    (3.0, 2.0, STALE, S(), False, 2.0, "STALE", S()),                             # stale data: no closing
+    (3.0, 2.0, INVALID, S(), False, 2.0, "STALE", S()),                           # invalid data at pad: no closing
+    (2.0, -1.0, STALE, S(), False, 0.3, "STALE", S()),                            # ...except up to contact
+    (0.3, -1.0, INVALID, S(), False, 0.3, "", S()),                               # contact itself allowed
+    (2.0, 2.0, UNLATCHED_SLIP, S(), False, 2.0, "", S()),                         # nothing measured before W0
+    (9.0, 2.0, OK, S(), False, 7.0, "CAP", S()),                                  # never above the gripper's max
+    # --- Regression tests for Phase 4 bugs ---
+    (0.3, 0.3, OPENING_SLIP, S(True), False, 0.3, "", S(True, False, False, 0)),  # opening wider than W0 != slip
+    (0.3, 0.3, STIFF_AT_6N, S(False, False, False, 4), False, 0.3, "", S(False, False, False, 3)),  # strain lag != soft
+    (6.0, 2.0, INVALID, S(), True, 6.0, "", S()),                                 # lifted out of cam_side: carry allowed
+    (6.0, 2.0, INVALID, S(True), True, 3.0, "OVERGRIP", S(True)),                 # out of cam_side still enforces OVERGRIP
+    (6.0, 2.0, STALE, S(), True, 2.0, "STALE", S()),                              # dead metrics topic still STALE in carry
 ])
-def test_guardrail_truth_table(requested, applied, probe, state_in, expected, rule, state_out):
-    assert guard_grip_force(requested, applied, probe, CONFIG, state_in) == (
+def test_guardrail_truth_table(requested, applied, probe, state_in, in_carry, expected, rule, state_out):
+    assert guard_grip_force(requested, applied, probe, CONFIG, state_in, in_carry=in_carry) == (
         pytest.approx(expected), rule, state_out)

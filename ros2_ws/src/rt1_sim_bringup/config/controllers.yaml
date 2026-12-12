@@ -25,7 +25,7 @@
 # tracking exactly as before (time constant ~0.1 s, no stop-go jerk).
 gz_ros_control:
     ros__parameters:
-        position_proportional_gain: 0.01
+        position_proportional_gain: 0.04
 
 
 # controller_manager runs at 1 kHz (= physics step) so the gripper centring
@@ -58,8 +58,8 @@ gripper_centering_controller:
         update_rate: 1000
         left_joint: gripper_left_joint
         right_joint: gripper_right_joint
-        centering_stiffness: 150.0
-        centering_damping: 7.5
+        centering_stiffness: 400.0         # was 150.0 (2.7x less lateral slosh in swing)
+        centering_damping: 10.0            # was 7.5 (overdamped, stable at 1 kHz)
         max_squeeze_n: 7.0
         max_effort_n: 10.0
         initial_force_n: -1.0

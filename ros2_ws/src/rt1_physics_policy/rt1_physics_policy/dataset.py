@@ -36,12 +36,14 @@ import torch
 from pathlib import Path
 from torch.utils.data import Dataset
 
-from rt1_physics_policy.config import (FSM_MICRO_LIFT, FSM_ROUTE_BIN, IMAGE_SIZE, IMAGENET_MEAN,
-                                       IMAGENET_STD, NUMS_FRAMES, ROUTE_LABELS,
-                                       ROUTE_ONSET_THRESHOLD_RAD)
+from rt1_physics_policy.config import (FSM_HOME, FSM_MICRO_LIFT, FSM_ROUTE_BIN, IMAGE_SIZE,
+                                       IMAGENET_MEAN, IMAGENET_STD, NUMS_FRAMES, ROUTE_LABELS,
+                                       ROUTE_ONSET_THRESHOLD_RAD, STATE_SCALE)
 
 _MEAN = np.array(IMAGENET_MEAN, dtype=np.float32) * 255.0
 _STD = np.array(IMAGENET_STD, dtype=np.float32) * 255.0
+_STATE_SCALE = np.array(STATE_SCALE, dtype=np.float32)
+_STATE_NOISE_STD = np.array([0.005, 0.005, 0.005, 0.005, 0.0003, 0.0003, 0.05], dtype=np.float32)
 
 
 def preprocess_frames(frames_rgb):
@@ -49,6 +51,12 @@ def preprocess_frames(frames_rgb):
     The ONLY preprocessing path: used by training, export and the live node."""
     x = (np.asarray(frames_rgb, dtype=np.float32) - _MEAN) / _STD
     return np.ascontiguousarray(x.transpose(0, 3, 1, 2))
+
+
+def preprocess_state(states):
+    """(T, 7) raw [joint_pos(4), gripper_pos(2), grip_force_cmd(1)] -> (T, 7) float32 in ~[-1, 1].
+    The ONLY state preprocessing path: used by training, export and the live node."""
+    return np.ascontiguousarray(np.asarray(states, dtype=np.float32) / _STATE_SCALE)
 
 
 def window_indices(t, num_frames=NUMS_FRAMES):
@@ -86,16 +94,30 @@ def load_usable_episodes(split_dir):
         steps = np.load(episode_dir / "steps.npz")
         force = steps["grip_force_cmd"].astype(np.float64)
         targets = np.concatenate([steps["action"][:-1, :4], force[1:, None]], axis=1)
-        valid = steps["action_valid"][:-1] & np.all(np.isfinite(targets), axis=1)
+        states = np.concatenate([
+            steps["joint_pos"].astype(np.float32),
+            steps["gripper_pos"].astype(np.float32),
+            force.astype(np.float32)[:, None],
+        ], axis=1)
+        fsm_state = steps["fsm_state"].astype(np.int64)
+        # Drop stationary FSM_HOME rows so the policy never learns to freeze at HOME.
+        # Keep the last HOME row if the async logger already moved on the first post-HOME row.
+        home = fsm_state[:-1] == FSM_HOME
+        first_active = int(np.argmax(~home)) if np.any(~home) else len(home)
+        if first_active > 0 and np.max(np.abs(targets[first_active - 1, :4])) > 0.005:
+            home[first_active - 1] = False
+        valid = (steps["action_valid"][:-1]
+                 & np.all(np.isfinite(targets), axis=1)
+                 & np.all(np.isfinite(states[:-1]), axis=1)
+                 & (~home))
         eps = steps["eps_vis"].astype(np.float64)
         eps = np.where(steps["probe_valid"] & np.isfinite(eps), eps, 0.0)
-        fsm_state = steps["fsm_state"].astype(np.int64)
         onset = routing_onset(fsm_state, targets[:, 0], valid)
         episodes.append({
             "name": episode_dir.name, "dir": episode_dir, "num_steps": int(meta["num_steps"]),
             "prompt_id": info["prompt_id"], "stiffness_class": info["stiffness_class"],
             "mass_class": info["mass_class"], "target_bin": info["target_bin"],
-            "targets": targets, "valid": valid, "eps": eps, "force": force,
+            "targets": targets, "states": states, "valid": valid, "eps": eps, "force": force,
             "dy_rel": np.nan_to_num(steps["dy_rel"].astype(np.float64)),
             "probe_valid": steps["probe_valid"].astype(bool), "fsm_state": fsm_state,
             "onset": onset,
@@ -152,14 +174,17 @@ class EpisodeWindowDataset(Dataset):
     def __getitem__(self, index):
         e_index, t = self.samples[index]
         episode = self.episodes[e_index]
-        frames = np.stack([self.read_frame(episode, i)
-                           for i in window_indices(t, self.num_frames)]).astype(np.float32)
+        idx = window_indices(t, self.num_frames)
+        frames = np.stack([self.read_frame(episode, i) for i in idx]).astype(np.float32)
+        states = episode["states"][idx].copy()              # (T, 7)
         if self.augment:
             frames = frames * np.random.uniform(0.8, 1.2)
             frames = frames + np.random.normal(0.0, 3.0, frames.shape)
             frames = np.clip(frames, 0.0, 255.0)
+            states = states + np.random.normal(0.0, _STATE_NOISE_STD, states.shape).astype(np.float32)
         return {
             "frames": torch.from_numpy(preprocess_frames(frames)),
+            "states": torch.from_numpy(preprocess_state(states)),
             "prompt": torch.from_numpy(self.embeddings[episode["prompt_id"]]),
             "tokens": torch.from_numpy(self.tokens[e_index][t]),
             "target": torch.from_numpy(episode["targets"][t].astype(np.float32)),

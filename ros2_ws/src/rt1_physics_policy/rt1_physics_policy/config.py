@@ -17,6 +17,8 @@ RUNS_ROOT  = DATA_ROOT / "runs"
 NUMS_FRAMES     = 6
 IMAGE_SIZE      = 224
 EMBED_DIM       = 384
+STATE_DIM       = 7                                         # joint_pos(4) + gripper_pos(2) + grip_force(1)
+STATE_SCALE     = (1.5, 1.5, 1.5, 1.5, 0.02, 0.02, 7.0)     # normalises each proprio dim to ~[-1, 1]
 IMAGENET_MEAN   = (0.485, 0.456, 0.406)
 IMAGENET_STD    = (0.229, 0.224, 0.225)
 

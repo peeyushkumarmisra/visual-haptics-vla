@@ -44,15 +44,24 @@ from pathlib import Path
 from torch.utils.data import DataLoader
 
 from rt1_physics_policy.action_tokenizer import ActionTokenizer
-from rt1_physics_policy.config import ACTION_NAME, EMBED_PATH, NUM_BINS, RUNS_ROOT
+from rt1_physics_policy.config import ACTION_NAME, EMBED_PATH, NUM_BINS, RUNS_ROOT, STATE_DIM
 from rt1_physics_policy.dataset import EpisodeWindowDataset, load_usable_episodes, split_by_episode
 from rt1_physics_policy.embed_prompts import load_embeddings
 from rt1_physics_policy.model_rt1_lite import RT1Lite
 from rt1_physics_policy.physics_loss import overgrip_penalty
 
-MODEL_CONFIG = {"num_frames": 6, "tokens_per_frame": 8, "dim": 256, "depth": 4, "heads": 4,
-                "num_bins": NUM_BINS, "action_dim": 5, "embed_dim": 384, "dropout": 0.1}
-
+MODEL_CONFIG = {
+    "num_frames": 6, 
+    "tokens_per_frame": 8, 
+    "dim": 256, 
+    "depth": 4, 
+    "heads": 4,
+    "num_bins": NUM_BINS, 
+    "action_dim": 5, 
+    "embed_dim": 384, 
+    "state_dim": STATE_DIM, 
+    "dropout": 0.1
+}
 
 # --- 1. SHARED HELPERS (also used by validate_offline and export_quantize) --------
 def load_run(run_dir, checkpoint="best.pt", device="cpu"):
@@ -64,11 +73,12 @@ def load_run(run_dir, checkpoint="best.pt", device="cpu"):
 
 def compute_losses(model, batch, grip_centres, device, use_amp, lambda_route, lambda_grip):
     frames = batch["frames"].to(device, non_blocking=True)
+    states = batch["states"].to(device, non_blocking=True)
     prompt = batch["prompt"].to(device, non_blocking=True)
     tokens = batch["tokens"].to(device, non_blocking=True)
     labels = batch["route_label"].to(device, non_blocking=True)
     with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
-        action_logits, route_logits = model.forward_all(frames, prompt)
+        action_logits, route_logits = model.forward_all(frames, states, prompt)
     action_logits, route_logits = action_logits.float(), route_logits.float()   # losses in FP32
     ce = F.cross_entropy(action_logits.reshape(-1, NUM_BINS), tokens.reshape(-1))
     decided = labels >= 0
@@ -122,7 +132,7 @@ def recalibrate_batchnorm(model, loader, device, use_amp, batches=300):
         if index >= batches:
             break
         with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
-            model.forward_all(batch["frames"].to(device), batch["prompt"].to(device))
+            model.forward_all(batch["frames"].to(device), batch["states"].to(device), batch["prompt"].to(device))
     for bn, momentum in zip(norms, momenta):
         bn.momentum = momentum
     model.train(was_training)

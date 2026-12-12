@@ -61,9 +61,10 @@ def prompt_swap_test(model, dataset, windows, embeddings, tokenizer, device):
     flipped = correct = counted = 0
     for batch in subset_loader(dataset, windows):
         frames = batch["frames"].to(device)
+        states = batch["states"].to(device)
         swapped = swapped_prompts(dataset, batch, embeddings, device)
-        dq_true = tokenizer.decode(model(frames, batch["prompt"].to(device)).argmax(-1).cpu().numpy())[:, 0]
-        dq_swap = tokenizer.decode(model(frames, swapped).argmax(-1).cpu().numpy())[:, 0]
+        dq_true = tokenizer.decode(model(frames, states, batch["prompt"].to(device)).argmax(-1).cpu().numpy())[:, 0]
+        dq_swap = tokenizer.decode(model(frames, states, swapped).argmax(-1).cpu().numpy())[:, 0]
         dq_expert = batch["target"][:, 0].numpy()
         moving = (np.abs(dq_true) > deadband) & (np.abs(dq_swap) > deadband)
         flipped += int(np.sum(moving & (np.sign(dq_true) != np.sign(dq_swap))))
@@ -78,8 +79,9 @@ def belief_swap_test(model, dataset, embeddings, device):
     flipped = correct = 0
     for batch in subset_loader(dataset, windows):
         frames = batch["frames"].to(device)
-        _, route_true = model.forward_all(frames, batch["prompt"].to(device))
-        _, route_swap = model.forward_all(frames, swapped_prompts(dataset, batch, embeddings, device))
+        states = batch["states"].to(device)
+        _, route_true = model.forward_all(frames, states, batch["prompt"].to(device))
+        _, route_swap = model.forward_all(frames, states, swapped_prompts(dataset, batch, embeddings, device))
         belief, belief_swapped = route_true.argmax(-1).cpu(), route_swap.argmax(-1).cpu()
         correct += int((belief == batch["route_label"]).sum())
         flipped += int((belief != belief_swapped).sum())

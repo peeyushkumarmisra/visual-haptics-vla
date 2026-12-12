@@ -166,8 +166,13 @@ public:
         // Lateral offset of the finger pair (0 = centred) and its rate.
         const double lateral_offset_m = 0.5 * (*left_pos_m - *right_pos_m);
         const double lateral_rate_m_s = 0.5 * (*left_vel_m_s - *right_vel_m_s);
-        const double centring_n = stiffness_ * lateral_offset_m + damping_ * lateral_rate_m_s;
         const double squeeze_n  = squeeze_cmd_n_.load();
+        // Only apply lateral centring while squeezing (squeeze_n > 0).
+        // During opening (squeeze_n <= 0), a large finger asymmetry produces a
+        // centring force larger than |squeeze_n| that drives one finger inward (P3 jam).
+        const double centring_n = (squeeze_n > 0.0)
+            ? (stiffness_ * lateral_offset_m + damping_ * lateral_rate_m_s)
+            : 0.0;
         const double left_effort_n  = std::clamp(-squeeze_n - centring_n, -max_effort_n_, max_effort_n_);
         const double right_effort_n = std::clamp(-squeeze_n + centring_n, -max_effort_n_, max_effort_n_);
         // If either write is refused this cycle, the next cycle (1 ms later) retries.
